@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import java.util.Locale
@@ -21,8 +22,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvCoords: TextView
     private lateinit var tvAccuracy: TextView
     private lateinit var tvSatellites: TextView
+    private lateinit var tvServiceState: TextView
+    private lateinit var btnStart: Button
+    private lateinit var btnStop: Button
+    private var serviceRunning = false
 
-    private val locationReceiver = object : BroadcastReceiver() {
+    private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 GpsTrackingService.ACTION_LOCATION_UPDATE -> {
@@ -33,8 +38,13 @@ class MainActivity : AppCompatActivity() {
                     tvAccuracy.text = "Точность: ${acc.toInt()} м"
                 }
                 GpsTrackingService.ACTION_SATELLITE_UPDATE -> {
-                    val count = intent.getIntExtra(GpsTrackingService.EXTRA_SAT_COUNT, 0)
-                    tvSatellites.text = "Спутников (в фиксе): $count"
+                    val visible = intent.getIntExtra(GpsTrackingService.EXTRA_SAT_VISIBLE, 0)
+                    val used = intent.getIntExtra(GpsTrackingService.EXTRA_SAT_USED, 0)
+                    tvSatellites.text = "Спутники: видимых $visible, в фиксе $used"
+                }
+                GpsTrackingService.ACTION_SERVICE_STATE -> {
+                    val running = intent.getBooleanExtra(GpsTrackingService.EXTRA_SERVICE_RUNNING, false)
+                    updateServiceState(running)
                 }
             }
         }
@@ -44,11 +54,16 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        // Тёмная тема вручную (можно переключать)
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+
         val switchVoice = findViewById<Switch>(R.id.switchVoice)
-        val btnStart = findViewById<Button>(R.id.btnStart)
+        btnStart = findViewById(R.id.btnStart)
+        btnStop = findViewById(R.id.btnStop)
         tvCoords = findViewById(R.id.tvCoords)
         tvAccuracy = findViewById(R.id.tvAccuracy)
         tvSatellites = findViewById(R.id.tvSatellites)
+        tvServiceState = findViewById(R.id.tvServiceState)
 
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         switchVoice.isChecked = prefs.getBoolean("voice_enabled", true)
@@ -64,6 +79,30 @@ class MainActivity : AppCompatActivity() {
                 requestPermissions()
             }
         }
+
+        btnStop.setOnClickListener {
+            val intent = Intent(this, GpsTrackingService::class.java).apply {
+                action = "STOP_SERVICE"
+            }
+            startService(intent)
+        }
+
+        updateServiceState(false)
+    }
+
+    private fun updateServiceState(running: Boolean) {
+        serviceRunning = running
+        if (running) {
+            tvServiceState.text = "Сервис: РАБОТАЕТ"
+            tvServiceState.setTextColor(0xFF4CAF50.toInt()) // зелёный
+            btnStart.isEnabled = false
+            btnStop.isEnabled = true
+        } else {
+            tvServiceState.text = "Сервис: остановлен"
+            tvServiceState.setTextColor(0xFFF44336.toInt()) // красный
+            btnStart.isEnabled = true
+            btnStop.isEnabled = false
+        }
     }
 
     override fun onResume() {
@@ -71,13 +110,14 @@ class MainActivity : AppCompatActivity() {
         val filter = IntentFilter().apply {
             addAction(GpsTrackingService.ACTION_LOCATION_UPDATE)
             addAction(GpsTrackingService.ACTION_SATELLITE_UPDATE)
+            addAction(GpsTrackingService.ACTION_SERVICE_STATE)
         }
-        LocalBroadcastManager.getInstance(this).registerReceiver(locationReceiver, filter)
+        LocalBroadcastManager.getInstance(this).registerReceiver(receiver, filter)
     }
 
     override fun onPause() {
         super.onPause()
-        LocalBroadcastManager.getInstance(this).unregisterReceiver(locationReceiver)
+        LocalBroadcastManager.getInstance(this).unregisterReceiver(receiver)
     }
 
     private fun checkPermissions(): Boolean {

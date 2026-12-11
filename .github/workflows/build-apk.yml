@@ -24,6 +24,12 @@ jobs:
         with:
           packages: platform-tools
 
+      # 关键步骤：显式指定 Gradle 版本，避免使用 runner 自带的 9.x
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.2"   # 与 AGP 8.2.2 匹配
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 

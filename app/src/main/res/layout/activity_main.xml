@@ -12,6 +12,15 @@
         android:text="RU GPS Voice Tracker"
         android:textSize="22sp"
         android:textStyle="bold"
+        android:layout_marginBottom="16dp"/>
+
+    <TextView
+        android:id="@+id/tvServiceState"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Сервис: остановлен"
+        android:textSize="18sp"
+        android:textStyle="bold"
         android:layout_marginBottom="24dp"/>
 
     <TextView
@@ -34,7 +43,7 @@
         android:id="@+id/tvSatellites"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Спутников: —"
+        android:text="Спутники: —"
         android:textSize="16sp"
         android:layout_marginBottom="24dp"/>
 
@@ -49,5 +58,13 @@
         android:id="@+id/btnStart"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Запустить GPS-сервис"/>
+        android:text="Запустить GPS-сервис"
+        android:layout_marginBottom="8dp"/>
+
+    <Button
+        android:id="@+id/btnStop"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Остановить сервис"
+        android:enabled="false"/>
 </LinearLayout>

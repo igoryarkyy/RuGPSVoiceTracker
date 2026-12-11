@@ -26,10 +26,13 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
     companion object {
         const val ACTION_LOCATION_UPDATE = "com.example.rugpsvoicetracker.LOCATION_UPDATE"
         const val ACTION_SATELLITE_UPDATE = "com.example.rugpsvoicetracker.SATELLITE_UPDATE"
+        const val ACTION_SERVICE_STATE = "com.example.rugpsvoicetracker.SERVICE_STATE"
         const val EXTRA_LAT = "lat"
         const val EXTRA_LON = "lon"
         const val EXTRA_ACCURACY = "accuracy"
-        const val EXTRA_SAT_COUNT = "sat_count"
+        const val EXTRA_SAT_VISIBLE = "sat_visible"
+        const val EXTRA_SAT_USED = "sat_used"
+        const val EXTRA_SERVICE_RUNNING = "service_running"
     }
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
@@ -43,6 +46,7 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
 
     private var signalWasLost = false
     private var hasEverHadFix = false
+    private var isServiceRunning = false
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -70,12 +74,27 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Обработка команды "Стоп" из уведомления
+        if (intent?.action == "STOP_SERVICE") {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         isVoiceEnabled = getSharedPreferences("settings", MODE_PRIVATE)
             .getBoolean("voice_enabled", true)
+        isServiceRunning = true
+        broadcastServiceState(true)
         startForegroundServiceNotification()
         startLocationUpdates()
         registerGnssCallback()
         return START_STICKY
+    }
+
+    private fun broadcastServiceState(running: Boolean) {
+        val intent = Intent(ACTION_SERVICE_STATE).apply {
+            putExtra(EXTRA_SERVICE_RUNNING, running)
+        }
+        LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
     }
 
     private fun setupLocationCallback() {
@@ -98,11 +117,12 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
     private fun setupGnssCallback() {
         gnssStatusCallback = object : GnssStatus.Callback() {
             override fun onSatelliteStatusChanged(status: GnssStatus) {
-                val satCount = status.satelliteCount
-                val usedInFix = (0 until satCount).count { status.usedInFix(it) }
+                val visible = status.satelliteCount
+                val usedInFix = (0 until visible).count { status.usedInFix(it) }
 
                 val intent = Intent(ACTION_SATELLITE_UPDATE).apply {
-                    putExtra(EXTRA_SAT_COUNT, usedInFix)
+                    putExtra(EXTRA_SAT_VISIBLE, visible)
+                    putExtra(EXTRA_SAT_USED, usedInFix)
                 }
                 LocalBroadcastManager.getInstance(this@GpsTrackingService).sendBroadcast(intent)
 
@@ -176,11 +196,21 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
             notificationManager.createNotificationChannel(channel)
         }
 
+        // Кнопка "Стоп" в уведомлении
+        val stopIntent = Intent(this, GpsTrackingService::class.java).apply {
+            action = "STOP_SERVICE"
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this, 0, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("GPS активен")
             .setContentText("Ожидание сигнала...")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "Стоп", stopPendingIntent)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -192,11 +222,20 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
 
     private fun updateNotification(text: String) {
         val channelId = "gps_tracking_channel"
+        val stopIntent = Intent(this, GpsTrackingService::class.java).apply {
+            action = "STOP_SERVICE"
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this, 0, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("GPS активен")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "Стоп", stopPendingIntent)
             .build()
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(1, notification)
@@ -219,6 +258,8 @@ class GpsTrackingService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         super.onDestroy()
+        isServiceRunning = false
+        broadcastServiceState(false)
         fusedLocationClient.removeLocationUpdates(locationCallback)
         connectivityManager.unregisterNetworkCallback(networkCallback)
         try { locationManager.unregisterGnssStatusCallback(gnssStatusCallback) } catch (e: Exception) { }
